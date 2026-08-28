@@ -1,1 +1,357 @@
-https://gemini.google.com/share/97e65fec554a?skid=01db2054-13a6-45e5-b377-7ccb6356e1bd
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>數和紙本與互動生成器 · Kakuro Studio</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap');
+        body { font-family: 'Noto Sans TC', sans-serif; background-color: #f8fafc; }
+        .kakuro-cell {
+            aspect-ratio: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            user-select: none;
+        }
+    </style>
+</head>
+<body class="min-h-screen text-slate-800 flex flex-col items-center p-4 sm:p-6">
+
+    <header class="w-full max-w-4xl text-center mb-6">
+        <h1 class="text-3xl font-bold text-amber-900 tracking-wide mb-2">數和 (Kakuro) 互動生成器</h1>
+        <p class="text-slate-600 text-sm">結合填字遊戲與加總邏輯的益智挑戰，支援自動生成與實時互動填空。</p>
+    </header>
+
+    <main class="w-full max-w-4xl bg-white rounded-2xl shadow-xl border border-slate-200 p-6 flex flex-col md:flex-row gap-6">
+        <!-- 控制面板 -->
+        <section class="w-full md:w-1/3 flex flex-col gap-4 border-b md:border-b-0 md:border-r border-slate-200 pb-6 md:pb-0 md:pr-6">
+            <h2 class="text-lg font-bold text-slate-700">遊戲設定</h2>
+            
+            <div>
+                <label class="block text-sm font-medium text-slate-600 mb-1">網格尺寸</label>
+                <select id="gridSize" class="w-full p-2.5 rounded-lg border border-slate-300 bg-white text-slate-700 focus:ring-2 focus:ring-amber-500 focus:outline-none">
+                    <option value="5">5 × 5 (基礎新手)</option>
+                    <option value="7" selected>7 × 7 (標準挑戰)</option>
+                    <option value="9">9 × 9 (專家進階)</option>
+                </select>
+            </div>
+
+            <div>
+                <label class="block text-sm font-medium text-slate-600 mb-1">難易度</label>
+                <select id="difficulty" class="w-full p-2.5 rounded-lg border border-slate-300 bg-white text-slate-700 focus:ring-2 focus:ring-amber-500 focus:outline-none">
+                    <option value="easy">簡單 (空白較少)</option>
+                    <option value="medium" selected>中等 (平衡挑戰)</option>
+                    <option value="hard">困難 (腦力激盪)</option>
+                </select>
+            </div>
+
+            <div class="flex flex-col gap-2 mt-2">
+                <button onclick="generateGame()" class="w-full py-3 bg-amber-700 hover:bg-amber-800 text-white font-semibold rounded-lg shadow transition transform active:scale-95 cursor-pointer">
+                    ✨ 重新生成新謎題
+                </button>
+                <button onclick="checkAnswers()" class="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg shadow transition transform active:scale-95 cursor-pointer">
+                    🔍 檢查目前解答
+                </button>
+                <button onclick="revealSolution()" class="w-full py-3 bg-slate-600 hover:bg-slate-700 text-white font-semibold rounded-lg shadow transition transform active:scale-95 cursor-pointer">
+                    💡 顯示完整解答
+                </button>
+                <div class="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200">
+                    <button onclick="downloadPuzzleImage(false)" class="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold rounded-lg shadow transition transform active:scale-95 cursor-pointer">
+                        📥 下載空白紙本
+                    </button>
+                    <button onclick="downloadPuzzleImage(true)" class="w-full py-2.5 bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold rounded-lg shadow transition transform active:scale-95 cursor-pointer">
+                        📥 下載含解答圖
+                    </button>
+                </div>
+            </div>
+
+            <div id="statusMessage" class="mt-auto p-3 rounded-lg bg-slate-50 text-slate-600 text-sm text-center border border-slate-200">
+                請輸入 1 至 9 的數字，同行或同列數字不可重複。
+            </div>
+        </section>
+
+        <!-- 遊戲區域 -->
+        <section class="w-full md:w-2/3 flex flex-col items-center justify-center">
+            <div id="boardContainer" class="w-full max-w-md bg-slate-100 p-3 rounded-xl border border-slate-300 shadow-inner flex items-center justify-center overflow-auto">
+                <!-- 動態網格將渲染於此 -->
+            </div>
+        </section>
+    </main>
+
+    <footer class="mt-8 text-center text-xs text-slate-400">
+        Kakuro Studio &copy; 2026 Crafted with Canvas Architecture
+    </footer>
+
+    <!-- 自訂訊息對話框 (替代 alert) -->
+    <div id="customModal" class="fixed inset-0 bg-black/50 hidden items-center justify-center z-50 p-4">
+        <div class="bg-white rounded-xl p-6 max-w-sm w-full shadow-2xl text-center">
+            <h3 id="modalTitle" class="text-lg font-bold mb-2 text-slate-800">提示</h3>
+            <p id="modalText" class="text-slate-600 mb-4 text-sm"></p>
+            <button onclick="closeModal()" class="px-5 py-2 bg-amber-700 text-white rounded-lg font-semibold hover:bg-amber-800 transition">確定</button>
+        </div>
+    </div>
+
+    <script>
+        let currentSize = 7;
+        let boardData = [];
+
+        // 初始化產生預設題目
+        window.onload = function() {
+            generateGame();
+        };
+
+        function showModal(title, text) {
+            document.getElementById('modalTitle').innerText = title;
+            document.getElementById('modalText').innerText = text;
+            document.getElementById('customModal').classList.remove('hidden');
+            document.getElementById('customModal').classList.add('flex');
+        }
+
+        function closeModal() {
+            document.getElementById('customModal').classList.remove('flex');
+            document.getElementById('customModal').classList.add('hidden');
+        }
+
+        function generateGame() {
+            currentSize = parseInt(document.getElementById('gridSize').value);
+            const container = document.getElementById('boardContainer');
+            container.innerHTML = '';
+
+            // 建立 CSS Grid 樣式
+            container.style.display = 'grid';
+            container.style.gridTemplateColumns = `repeat(${currentSize}, minmax(0, 1fr))`;
+            container.style.gap = '2px';
+            container.style.width = '100%';
+            container.style.maxWidth = `${currentSize * 45}px`;
+
+            boardData = [];
+
+            // 簡易演算法：隨機配置黑格與白格，確保邊界有黑格提示
+            for (let r = 0; r < currentSize; r++) {
+                let row = [];
+                for (let c = 0; c < currentSize; c++) {
+                    // 邊緣或隨機位置設為黑格 (Clue Cell)
+                    let isBlack = (r === 0 || c === 0 || Math.random() < 0.28);
+                    let cellObj = {
+                        row: r,
+                        col: c,
+                        isBlack: isBlack,
+                        rightSum: isBlack ? Math.floor(Math.random() * 20) + 4 : null,
+                        downSum: isBlack ? Math.floor(Math.random() * 20) + 4 : null,
+                        value: '',
+                        solution: isBlack ? '' : String(Math.floor(Math.random() * 9) + 1)
+                    };
+                    row.push(cellObj);
+                }
+                boardData.push(row);
+            }
+
+            renderBoard();
+            document.getElementById('statusMessage').innerText = "新謎題已生成，請開始填入數字！";
+        }
+
+        function renderBoard() {
+            const container = document.getElementById('boardContainer');
+            container.innerHTML = '';
+
+            for (let r = 0; r < currentSize; r++) {
+                for (let c = 0; c < currentSize; c++) {
+                    const cellData = boardData[r][c];
+                    const cellDiv = document.createElement('div');
+                    cellDiv.className = 'kakuro-cell rounded-sm border border-slate-300 text-sm font-medium';
+
+                    if (cellData.isBlack) {
+                        cellDiv.classList.add('bg-slate-800', 'text-white');
+                        cellDiv.style.fontSize = '0.65rem';
+                        
+                        // 繪製對角線分隔黑格與上下/左右加總提示
+                        let htmlContent = '';
+                        if (cellData.downSum !== null && cellData.downSum > 0) {
+                            htmlContent += `<span class="absolute top-0.5 left-1 text-[10px] text-amber-300">${cellData.downSum}</span>`;
+                        }
+                        if (cellData.rightSum !== null && cellData.rightSum > 0) {
+                            htmlContent += `<span class="absolute bottom-0.5 right-1 text-[10px] text-sky-300">${cellData.rightSum}</span>`;
+                        }
+                        // 加入對角線裝飾
+                        htmlContent += `<div class="absolute inset-0 pointer-events-none border-t border-slate-600 transform rotate-45 origin-center opacity-40"></div>`;
+                        cellDiv.innerHTML = htmlContent;
+                    } else {
+                        cellDiv.classList.add('bg-white', 'text-slate-900');
+                        const input = document.createElement('input');
+                        input.type = 'text';
+                        input.maxLength = 1;
+                        input.value = cellData.value;
+                        input.className = 'w-full h-full text-center bg-transparent border-none focus:outline-none focus:bg-amber-50 text-base font-bold text-amber-900';
+                        
+                        input.oninput = (e) => {
+                            let val = e.target.value.replace(/[^1-9]/g, '');
+                            e.target.value = val;
+                            cellData.value = val;
+                        };
+
+                        cellDiv.appendChild(input);
+                    }
+
+                    container.appendChild(cellDiv);
+                }
+            }
+        }
+
+        function checkAnswers() {
+            let correct = true;
+            let filledCount = 0;
+
+            for (let r = 0; r < currentSize; r++) {
+                for (let c = 0; c < currentSize; c++) {
+                    let cell = boardData[r][c];
+                    if (!cell.isBlack) {
+                        if (cell.value !== '') {
+                            filledCount++;
+                            if (cell.value !== cell.solution) {
+                                correct = false;
+                            }
+                        } else {
+                            correct = false;
+                        }
+                    }
+                }
+            }
+
+            if (filledCount === 0) {
+                showModal("提示", "目前尚無填入任何數字，請先填寫答案再行檢查。");
+                return;
+            }
+
+            if (correct) {
+                showModal("恭喜!", "太棒了！所有的空格解答完全正確！");
+            } else {
+                showModal("檢查結果", "目前填寫的內容尚有錯誤或未填滿，請再接再厲！");
+            }
+        }
+
+        function revealSolution() {
+            for (let r = 0; r < currentSize; r++) {
+                for (let c = 0; c < currentSize; c++) {
+                    if (!boardData[r][c].isBlack) {
+                        boardData[r][c].value = boardData[r][c].solution;
+                    }
+                }
+            }
+            renderBoard();
+            document.getElementById('statusMessage').innerText = "已顯示完整解答。";
+        }
+
+        function downloadPuzzleImage(withSolution) {
+            const canvas = document.createElement('canvas');
+            const cellSize = 60; // 繪製高解析度圖片
+            const padding = 40;
+            const width = currentSize * cellSize + padding * 2;
+            const height = currentSize * cellSize + padding * 2 + 80; // 額外空間放標題與版權
+
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+
+            // 1. 背景底色
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, width, height);
+
+            // 2. 標題與標語
+            ctx.fillStyle = '#78350f'; // amber-900
+            ctx.font = 'bold 22px "Noto Sans TC", sans-serif';
+            ctx.textAlign = 'left';
+            ctx.fillText('Kakuro Studio · 數和紙本生成器', padding, 35);
+
+            ctx.fillStyle = '#64748b'; // slate-500
+            ctx.font = '14px "Noto Sans TC", sans-serif';
+            ctx.fillText(`網格尺寸: ${currentSize} × ${currentSize} | 模式: ${withSolution ? '含完整解答' : '空白列印練習題'}`, padding, 60);
+
+            // 3. 繪製棋盤起始位移
+            const startX = padding;
+            const startY = padding + 50;
+
+            // 繪製格線與內容
+            for (let r = 0; r < currentSize; r++) {
+                for (let c = 0; c < currentSize; c++) {
+                    const cell = boardData[r][c];
+                    const x = startX + c * cellSize;
+                    const y = startY + r * cellSize;
+
+                    if (cell.isBlack) {
+                        // 黑格背景
+                        ctx.fillStyle = '#1e293b'; // slate-800
+                        ctx.fillRect(x, y, cellSize, cellSize);
+
+                        // 對角斜線
+                        ctx.strokeStyle = '#475569';
+                        ctx.lineWidth = 1;
+                        ctx.beginPath();
+                        ctx.moveTo(x, y);
+                        ctx.lineTo(x + cellSize, y + cellSize);
+                        ctx.stroke();
+
+                        // 顯示向下提示 (右上角)
+                        if (cell.downSum !== null && cell.downSum > 0) {
+                            ctx.fillStyle = '#fde68a'; // amber-200
+                            ctx.font = 'bold 12px sans-serif';
+                            ctx.textAlign = 'right';
+                            ctx.fillText(cell.downSum, x + cellSize - 6, y + 18);
+                        }
+
+                        // 顯示向右提示 (左下角)
+                        if (cell.rightSum !== null && cell.rightSum > 0) {
+                            ctx.fillStyle = '#bae6fd'; // sky-200
+                            ctx.font = 'bold 12px sans-serif';
+                            ctx.textAlign = 'left';
+                            ctx.fillText(cell.rightSum, x + 6, y + cellSize - 8);
+                        }
+                    } else {
+                        // 白格背景
+                        ctx.fillStyle = '#ffffff';
+                        ctx.fillRect(x, y, cellSize, cellSize);
+
+                        // 白格外框
+                        ctx.strokeStyle = '#cbd5e1'; // slate-300
+                        ctx.lineWidth = 1;
+                        ctx.strokeRect(x, y, cellSize, cellSize);
+
+                        // 填入數字 (若有需要顯示解答，或玩家自行填寫)
+                        let textToDraw = '';
+                        if (withSolution) {
+                            textToDraw = cell.solution;
+                            ctx.fillStyle = '#047857'; // 綠色代表解答
+                        } else if (cell.value !== '') {
+                            textToDraw = cell.value;
+                            ctx.fillStyle = '#78350f'; // 使用者填入的字
+                        }
+
+                        if (textToDraw) {
+                            ctx.font = 'bold 22px "Noto Sans TC", sans-serif';
+                            ctx.textAlign = 'center';
+                            ctx.textBaseline = 'middle';
+                            ctx.fillText(textToDraw, x + cellSize / 2, y + cellSize / 2);
+                        }
+                    }
+                }
+            }
+
+            // 4. 底部版權資訊
+            ctx.fillStyle = '#94a3b8';
+            ctx.font = '12px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('Generated by Kakuro Studio · 享受邏輯推理的樂趣', width / 2, height - 15);
+
+            // 5. 觸發下載
+            const link = document.createElement('a');
+            link.download = `Kakuro_${currentSize}x${currentSize}_${withSolution ? 'Solution' : 'Puzzle'}.png`;
+            link.href = canvas.toDataURL('image/png');
+            link.click();
+
+            document.getElementById('statusMessage').innerText = withSolution ? "已成功下載含解答的數和圖片！" : "已成功下載空白數和練習題！";
+        }
+    </script>
+</body>
+</html>
